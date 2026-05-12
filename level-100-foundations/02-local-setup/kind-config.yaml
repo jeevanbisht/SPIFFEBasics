@@ -1,0 +1,23 @@
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: spiffe-lab
+nodes:
+  - role: control-plane
+    # Extra port mappings for accessing services from the host
+    extraPortMappings:
+      - containerPort: 30000
+        hostPort: 30000
+        protocol: TCP
+    # Labels needed for the k8s_psat node attestor
+    labels:
+      topology.kubernetes.io/region: local
+      topology.kubernetes.io/zone: local-1
+kubeadmConfigPatches:
+  - |
+    kind: ClusterConfiguration
+    apiServer:
+      extraArgs:
+        # Enable projected service account token validation
+        service-account-issuer: "https://kubernetes.default.svc.cluster.local"
+        service-account-signing-key-file: "/etc/kubernetes/pki/sa.key"
+        service-account-key-file: "/etc/kubernetes/pki/sa.pub"

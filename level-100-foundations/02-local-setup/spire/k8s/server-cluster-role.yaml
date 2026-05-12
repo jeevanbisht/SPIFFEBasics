@@ -1,0 +1,28 @@
+# ClusterRole allowing SPIRE Server to query the K8s API
+# for node attestation (k8s_psat) and workload registration
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: spire-server-cluster-role
+rules:
+  # For k8s_psat node attestation — verify projected service account tokens
+  - apiGroups: [""]
+    resources: ["nodes"]
+    verbs: ["get"]
+  # For TokenReview — validate agent SA tokens
+  - apiGroups: ["authentication.k8s.io"]
+    resources: ["tokenreviews"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: spire-server-cluster-role-binding
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: spire-server-cluster-role
+subjects:
+  - kind: ServiceAccount
+    name: spire-server
+    namespace: spire

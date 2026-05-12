@@ -1,0 +1,135 @@
+# SPIRE Helm values for AKS deployment
+# Reference: https://artifacthub.io/packages/helm/spiffe/spire
+
+global:
+  spire:
+    # Trust domain — must be unique to your organization
+    # Format: <env>.<yourorg>.com (treat it like a DNS domain)
+    trustDomain: "prod.spiffe-tutorial.io"
+    
+    # Must match what you pass to --set during helm install
+    clusterName: "aks-spiffe-prod"
+    
+    jwtIssuer: "https://oidc.prod.spiffe-tutorial.io"
+
+# ─── SPIRE Server ─────────────────────────────────────────────────────────
+spire-server:
+  replicaCount: 1  # Use 3 with PostgreSQL backend for production HA
+  
+  # CA subject for issued SVIDs
+  caKeyType: "ec-p256"
+  caTTL: "24h"    # How long the intermediate CA is valid
+  
+  ca_subject:
+    country: ["US"]
+    organization: ["SPIFFE Tutorial"]
+    common_name: ""
+  
+  # Default SVID TTL
+  defaultX509SvidTTL: "1h"
+  defaultJWTSvidTTL: "5m"
+
+  # Node attestation — k8s_psat is the recommended approach for AKS
+  nodeAttestor:
+    k8sPsat:
+      enabled: true
+      clusters:
+        - name: "aks-spiffe-prod"           # Must match global.spire.clusterName
+          serviceAccountAllowList:
+            - "spire-system:spire-agent"    # Only this SA can attest as an agent
+
+  # Persistent storage — uses Azure Disk via default storage class on AKS
+  persistence:
+    enabled: true
+    size: "10Gi"
+    storageClass: "managed-csi"   # Azure Disk CSI driver (default on AKS 1.21+)
+    accessMode: ReadWriteOnce
+
+  # Health probes
+  healthChecks:
+    enabled: true
+    port: 8080
+
+  # Resource limits
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+  # Service for agents to connect to
+  service:
+    type: ClusterIP
+    port: 8081
+
+  # Controller Manager — automates registration entry creation
+  # (watches Kubernetes pods and creates entries automatically)
+  controllerManager:
+    enabled: true
+    identities:
+      clusterSPIFFEIDs:
+        - name: default
+          namespaceSelector:
+            matchExpressions:
+              - key: "kubernetes.io/metadata.name"
+                operator: NotIn
+                values: ["kube-system", "spire-system"]
+          podSelector: {}
+          spiffeIDTemplate: "spiffe://prod.spiffe-tutorial.io/ns/{{ .PodMeta.Namespace }}/sa/{{ .PodSpec.ServiceAccountName }}"
+          ttl: "1h"
+
+# ─── SPIRE Agent ───────────────────────────────────────────────────────────
+spire-agent:
+  # Agent runs on every node (DaemonSet)
+  logLevel: INFO
+
+  # Node attestation (must match server config)
+  nodeAttestor:
+    k8sPsat:
+      enabled: true
+      # Audience for the projected service account token
+      # Must match what the server is configured to accept
+      tokenAudience: "spire-server"
+
+  # Workload attestation — inspect Kubernetes pod metadata
+  workloadAttestors:
+    k8s:
+      enabled: true
+      # Use kubelet API to get pod info. In production:
+      # - Use a specific kubelet cert to skip TLS verification issue
+      skipKubeletVerification: false  # Set to true only for local dev
+    unix:
+      enabled: true
+
+  # Socket path exposed to workloads
+  socketPath: /run/spire/sockets/agent.sock
+
+  # Health probes
+  healthChecks:
+    enabled: true
+    port: 8080
+
+  # Resource limits — these run on every node, keep them lean
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 200m
+      memory: 256Mi
+
+  # Tolerate all taints so agents run on every node including system ones
+  tolerations:
+    - operator: Exists
+
+# ─── SPIFFE CSI Driver (optional but recommended) ─────────────────────────
+# Mounts SPIFFE SVIDs as volumes directly into pods without socket complexity
+spiffe-csi-driver:
+  enabled: true
+
+# ─── SPIFFE OIDC Discovery Provider ───────────────────────────────────────
+# Exposes SPIRE as an OIDC issuer — required for Level 300 OIDC federation
+spiffe-oidc-discovery-provider:
+  enabled: false   # Enable in Level 300

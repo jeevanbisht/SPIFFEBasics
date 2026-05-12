@@ -1,0 +1,30 @@
+# Test workload pod — mounts the SPIRE Agent socket and includes
+# the spire-agent binary for running Workload API commands interactively
+apiVersion: v1
+kind: Pod
+metadata:
+  name: test-workload
+  namespace: default
+  labels:
+    app: test-workload
+spec:
+  serviceAccountName: default
+  containers:
+    - name: workload
+      # Using the spire-agent image for easy CLI access in labs
+      # In a real app, your code uses the Go/Java/Python SPIFFE library instead
+      image: ghcr.io/spiffe/spire-agent:1.9.6
+      command: ["sleep", "infinity"]
+      volumeMounts:
+        - name: spire-agent-socket
+          mountPath: /run/spire/sockets
+          readOnly: false
+      resources:
+        requests:
+          cpu: 10m
+          memory: 32Mi
+  volumes:
+    - name: spire-agent-socket
+      hostPath:
+        path: /run/spire/sockets
+        type: DirectoryOrCreate
